@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GBS Market 2026 - FIX</title>
+    <!-- Библиотека сканера -->
+    <script src="https://unpkg.com" type="text/javascript"></script>
+    <style>
+        body { font-family: sans-serif; background: #1a1a1a; color: white; margin: 0; display: flex; justify-content: center; }
+        .screen { display: none; width: 100%; max-width: 450px; background: white; color: #333; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+        .active { display: flex; flex-direction: column; }
+        
+        /* Место для видео */
+        .reader-box { width: 100%; min-height: 250px; background: #000; border-radius: 10px; overflow: hidden; border: 3px solid #007bff; }
+        
+        .btn { width: 100%; padding: 18px; margin: 10px 0; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; }
+        .btn-blue { background: #007bff; color: white; }
+        .btn-green { background: #28a745; color: white; }
+        .btn-orange { background: #ff9f43; color: white; border: 2px solid #e67e22; }
+        .btn-gray { background: #95a5a6; color: white; }
+
+        input { width: 100%; padding: 15px; margin: 5px 0; border: 1px solid #ccc; border-radius: 5px; font-size: 16px; box-sizing: border-box; }
+        .receipt { background: #f9f9f9; border: 1px solid #ddd; padding: 10px; height: 120px; overflow-y: auto; font-family: monospace; }
+        .total { font-size: 26px; text-align: right; color: red; font-weight: bold; margin: 10px 0; }
+        .log { font-size: 12px; color: #7f8c8d; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <!-- МЕНЮ -->
+    <div id="scr-menu" class="screen active">
+        <h1 style="text-align:center;">GBS MARKET 2026</h1>
+        <button class="btn btn-blue" onclick="nav('scr-add')">1. ДОБАВИТЬ ТОВАР</button>
+        <button class="btn btn-green" onclick="nav('scr-cash')">2. НАЧАТЬ ПРОБИВАТЬ</button>
+    </div>
+
+    <!-- ДОБАВЛЕНИЕ -->
+    <div id="scr-add" class="screen">
+        <h3>Добавление</h3>
+        <div id="reader-add" class="reader-box"></div>
+        <button id="btn-add-cam" class="btn btn-orange" onclick="initCam('reader-add', onScanAdd, 'btn-add-cam')">ВКЛЮЧИТЬ КАМЕРУ</button>
+        
+        <input type="text" id="add-code" placeholder="Код (сканируйте)" readonly>
+        <input type="text" id="add-name" placeholder="Название">
+        <input type="number" id="add-price" placeholder="Цена">
+        <button class="btn btn-green" onclick="saveProduct()">СОХРАНИТЬ</button>
+        <button class="btn btn-gray" onclick="stopAndNav('scr-menu')">НАЗАД</button>
+    </div>
+
+    <!-- КАССА -->
+    <div id="scr-cash" class="screen">
+        <h3>Касса</h3>
+        <div id="reader-cash" class="reader-box"></div>
+        <button id="btn-cash-cam" class="btn btn-orange" onclick="initCam('reader-cash', onScanCash, 'btn-cash-cam')">ВКЛЮЧИТЬ КАМЕРУ</button>
+
+        <div class="receipt" id="receipt">Чек пуст</div>
+        <div class="total" id="total">0 ₽</div>
+        <button class="btn btn-gray" onclick="stopAndNav('scr-menu')">ВЫХОД</button>
+        <div class="log">F3 - Карта | F4 - Наличные</div>
+    </div>
+
+    <script>
+        let db = {}; 
+        let cart = [];
+        let html5QrCode = null;
+
+        function nav(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            if(document.getElementById('btn-add-cam')) document.getElementById('btn-add-cam').style.display = 'block';
+            if(document.getElementById('btn-cash-cam')) document.getElementById('btn-cash-cam').style.display = 'block';
+        }
+
+        async function initCam(divId, callback, btnId) {
+            try {
+                if (html5QrCode) { await html5QrCode.stop().catch(()=>{}); }
+                
+                html5QrCode = new Html5Qrcode(divId);
+                await html5QrCode.start(
+                    { facingMode: "environment" }, 
+                    { fps: 15, qrbox: { width: 250, height: 150 } },
+                    (text) => {
+                        callback(text);
+                        if(navigator.vibrate) navigator.vibrate(100);
+                    }
+                );
+                document.getElementById(btnId).style.display = 'none';
+            } catch (err) {
+                alert("ОШИБКА: " + err + "\n\nУбедитесь, что:\n1. Сайт открыт по HTTPS\n2. Вы дали разрешение на камеру");
+            }
+        }
+
+        async function stopAndNav(id) {
+            if (html5QrCode) {
+                await html5QrCode.stop().catch(()=>{});
+                html5QrCode = null;
+            }
+            nav(id);
+        }
+
+        function onScanAdd(code) { document.getElementById('add-code').value = code; }
+        
+        function onScanCash(code) {
+            if (db[code]) {
+                cart.push(db[code]);
+                updateUI();
+            }
+        }
+
+        function saveProduct() {
+            const c = document.getElementById('add-code').value;
+            const n = document.getElementById('add-name').value;
+            const p = document.getElementById('add-price').value;
+            if(c && n && p) {
+                db[c] = { name: n, price: parseFloat(p) };
+                alert("Товар добавлен!");
+                stopAndNav('scr-menu');
+            }
+        }
+
+        function updateUI() {
+            const r = document.getElementById('receipt');
+            let t = cart.reduce((s,i) => s+i.price, 0);
+            r.innerHTML = cart.length ? cart.map(i => `<div>${i.name} - ${i.price}₽</div>`).join('') : "Чек пуст";
+            document.getElementById('total').innerText = t + " ₽";
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (!document.getElementById('scr-cash').classList.contains('active') || !cart.length) return;
+            if (e.key === 'F3') { alert("ОПЛАТА КАРТОЙ"); stopAndNav('scr-menu'); }
+            if (e.key === 'F4') {
+                let m = prompt("Сумма:");
+                let sum = cart.reduce((s,i)=>s+i.price,0);
+                if(m >= sum) { alert("Сдача: " + (m-sum)); stopAndNav('scr-menu'); }
+            }
+        });
+    </script>
+</body>
+</html>
